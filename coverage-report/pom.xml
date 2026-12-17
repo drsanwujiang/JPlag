@@ -113,6 +113,10 @@
         </dependency>
         <dependency>
             <groupId>de.jplag</groupId>
+            <artifactId>systemverilog</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>de.jplag</groupId>
             <artifactId>javascript</artifactId>
         </dependency>
         <dependency>

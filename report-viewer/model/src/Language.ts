@@ -22,6 +22,8 @@ enum ParserLanguage {
   LLVM = 'llvmir',
   JAVASCRIPT = 'javascript',
   TYPESCRIPT = 'typescript',
+  VERILOG = 'verilog',
+  SYSTEMVERILOG = 'systemverilog',
   MULTI_LANGUAGE = 'multi'
 }
 

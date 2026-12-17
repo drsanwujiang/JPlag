@@ -3,6 +3,7 @@ import hljs from 'highlight.js'
 import scheme from 'highlight.js/lib/languages/scheme'
 import llvm from 'highlight.js/lib/languages/llvm'
 import typescript from 'highlight.js/lib/languages/typescript'
+import verilog from 'highlight.js/lib/languages/verilog'
 
 /**
  * Highlights the given code with the given language.
@@ -73,6 +74,10 @@ function getHighlightLanguage(lang: Language) {
     case ParserLanguage.TYPESCRIPT:
       hljs.registerLanguage('typescript', typescript)
       return 'typescript'
+    case ParserLanguage.VERILOG:
+    case ParserLanguage.SYSTEMVERILOG:
+      hljs.registerLanguage('verilog', verilog)
+      return 'verilog'
     case ParserLanguage.JAVA:
     default:
       return 'java'

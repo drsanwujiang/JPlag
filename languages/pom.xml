@@ -30,6 +30,7 @@
         <module>typescript</module>
         <module>javascript</module>
         <module>llvmir</module>
+        <module>systemverilog</module>
         <module>multi-language</module>
     </modules>
     <dependencies>
