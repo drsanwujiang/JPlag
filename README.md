@@ -204,8 +204,10 @@ Languages:
   scheme
   scxml
   swift
+  systemverilog
   text
   typescript
+  verilog
 ```
 
 ### Java API
