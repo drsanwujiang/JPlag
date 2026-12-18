@@ -18,7 +18,7 @@ import com.google.auto.service.AutoService;
  */
 @AutoService(Language.class)
 public class SystemVerilogLanguage implements Language {
-    private static final int DEFAULT_MINIMUM_TOKEN_MATCH = 9;
+    private static final int DEFAULT_MINIMUM_TOKEN_MATCH = 16;
 
     @Override
     public List<String> fileExtensions() {

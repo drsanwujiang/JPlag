@@ -2155,8 +2155,8 @@ udp_initial_statement
     ;
 
 init_val
-    : binary_number
-    | unsigned_number
+    : UNSIGNED_NUMBER (binary_base binary_value)?
+    | binary_base binary_value
     ;
 
 sequential_entry
@@ -3179,8 +3179,8 @@ scalar_timing_check_condition
     ;
 
 scalar_constant
-    : binary_number
-    | unsigned_number
+    : UNSIGNED_NUMBER (binary_base binary_value)?
+    | binary_base binary_value
     ;
 
 // A.8.1 Concatenations
@@ -3603,31 +3603,16 @@ number
     ;
 
 integral_number
-    : decimal_number
-    | octal_number
-    | binary_number
-    | hex_number
-    ;
-
-decimal_number
-    : unsigned_number
-    | size? decimal_base decimal_value
-    ;
-
-binary_number
-    : size? binary_base binary_value
-    ;
-
-octal_number
-    : size? octal_base octal_value
-    ;
-
-hex_number
-    : size? hex_base hex_value
-    ;
-
-size
-    : UNSIGNED_NUMBER
+    : UNSIGNED_NUMBER (
+        decimal_base decimal_value
+        | octal_base octal_value
+        | binary_base binary_value
+        | hex_base hex_value
+    )?
+    | decimal_base decimal_value
+    | octal_base octal_value
+    | binary_base binary_value
+    | hex_base hex_value
     ;
 
 real_number

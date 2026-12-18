@@ -6,6 +6,8 @@ import static de.jplag.systemverilog.SystemVerilogTokenType.ALWAYS_LATCH_BEGIN;
 import static de.jplag.systemverilog.SystemVerilogTokenType.ALWAYS_LATCH_END;
 import static de.jplag.systemverilog.SystemVerilogTokenType.ALWAYS_SEQ_BEGIN;
 import static de.jplag.systemverilog.SystemVerilogTokenType.ALWAYS_SEQ_END;
+import static de.jplag.systemverilog.SystemVerilogTokenType.CONTINUOUS_ASSIGN_BEGIN;
+import static de.jplag.systemverilog.SystemVerilogTokenType.CONTINUOUS_ASSIGN_END;
 import static de.jplag.systemverilog.SystemVerilogTokenType.COVERGROUP_BEGIN;
 import static de.jplag.systemverilog.SystemVerilogTokenType.COVERGROUP_END;
 import static de.jplag.systemverilog.SystemVerilogTokenType.FINAL_BEGIN;
@@ -18,9 +20,9 @@ import static de.jplag.systemverilog.SystemVerilogTokenType.INITIAL_BEGIN;
 import static de.jplag.systemverilog.SystemVerilogTokenType.INITIAL_END;
 import static de.jplag.systemverilog.SystemVerilogTokenType.MODULE_BEGIN;
 import static de.jplag.systemverilog.SystemVerilogTokenType.MODULE_END;
-import static de.jplag.systemverilog.SystemVerilogTokenType.MODULE_INSTANTIATION;
+import static de.jplag.systemverilog.SystemVerilogTokenType.MODULE_INSTANTIATION_BEGIN;
+import static de.jplag.systemverilog.SystemVerilogTokenType.MODULE_INSTANTIATION_END;
 import static de.jplag.systemverilog.SystemVerilogTokenType.PARAMETER_DECLARATION;
-import static de.jplag.systemverilog.SystemVerilogTokenType.PORT_CONNECTION;
 import static de.jplag.systemverilog.SystemVerilogTokenType.PORT_LIST_BEGIN;
 import static de.jplag.systemverilog.SystemVerilogTokenType.PORT_LIST_END;
 import static de.jplag.systemverilog.SystemVerilogTokenType.TASK_BEGIN;
@@ -42,9 +44,11 @@ import de.jplag.TokenType;
  * instantiations execute concurrently in hardware, reordering them does not alter circuit semantics.
  */
 public final class SystemVerilogNormalizer {
-    private static final Map<TokenType, TokenType> BALANCED_BLOCKS = Map.of(ALWAYS_COMB_BEGIN, ALWAYS_COMB_END, ALWAYS_SEQ_BEGIN, ALWAYS_SEQ_END,
-            ALWAYS_LATCH_BEGIN, ALWAYS_LATCH_END, INITIAL_BEGIN, INITIAL_END, FINAL_BEGIN, FINAL_END, GENERATE_BEGIN, GENERATE_END, FUNCTION_BEGIN,
-            FUNCTION_END, TASK_BEGIN, TASK_END, COVERGROUP_BEGIN, COVERGROUP_END);
+    private static final Map<TokenType, TokenType> BALANCED_BLOCKS = Map.ofEntries(Map.entry(ALWAYS_COMB_BEGIN, ALWAYS_COMB_END),
+            Map.entry(ALWAYS_SEQ_BEGIN, ALWAYS_SEQ_END), Map.entry(ALWAYS_LATCH_BEGIN, ALWAYS_LATCH_END), Map.entry(INITIAL_BEGIN, INITIAL_END),
+            Map.entry(FINAL_BEGIN, FINAL_END), Map.entry(GENERATE_BEGIN, GENERATE_END), Map.entry(FUNCTION_BEGIN, FUNCTION_END),
+            Map.entry(TASK_BEGIN, TASK_END), Map.entry(COVERGROUP_BEGIN, COVERGROUP_END), Map.entry(CONTINUOUS_ASSIGN_BEGIN, CONTINUOUS_ASSIGN_END),
+            Map.entry(MODULE_INSTANTIATION_BEGIN, MODULE_INSTANTIATION_END));
 
     private static final Set<TokenType> HEADER_PREFIX_TOKENS = Set.of(PARAMETER_DECLARATION, PORT_LIST_BEGIN, PORT_LIST_END);
 
@@ -145,22 +149,6 @@ public final class SystemVerilogNormalizer {
                 int blockEnd = findClosingToken(tokens, i + 1, end, type, closingType);
                 items.add(new ArrayList<>(tokens.subList(i, blockEnd + 1)));
                 i = blockEnd + 1;
-            } else if (type == SystemVerilogTokenType.CONTINUOUS_ASSIGN) {
-                int assignLine = first.getEndLine();
-                int j = i + 1;
-                while (j < end && isSameContinuousAssignItem(tokens.get(j), assignLine)) {
-                    assignLine = Math.max(assignLine, tokens.get(j).getEndLine());
-                    j++;
-                }
-                items.add(new ArrayList<>(tokens.subList(i, j)));
-                i = j;
-            } else if (type == MODULE_INSTANTIATION) {
-                int j = i + 1;
-                while (j < end && isInstantiationDetail(tokens.get(j).getType())) {
-                    j++;
-                }
-                items.add(new ArrayList<>(tokens.subList(i, j)));
-                i = j;
             } else {
                 items.add(List.of(first));
                 i++;
@@ -183,20 +171,6 @@ public final class SystemVerilogNormalizer {
             }
         }
         return limit - 1;
-    }
-
-    private static boolean isSameContinuousAssignItem(Token candidate, int currentLine) {
-        TokenType type = candidate.getType();
-        if (type == SystemVerilogTokenType.NET_ASSIGNMENT || type == SystemVerilogTokenType.TERNARY_MUX
-                || type == SystemVerilogTokenType.CONCATENATION || type == SystemVerilogTokenType.SHIFT_OP) {
-            return candidate.getStartLine() <= currentLine + 1;
-        }
-        return false;
-    }
-
-    private static boolean isInstantiationDetail(TokenType type) {
-        return type == PORT_CONNECTION || type == SystemVerilogTokenType.CONCATENATION || type == SystemVerilogTokenType.TERNARY_MUX
-                || type == SystemVerilogTokenType.SHIFT_OP;
     }
 
     private static String signatureOf(List<Token> item) {

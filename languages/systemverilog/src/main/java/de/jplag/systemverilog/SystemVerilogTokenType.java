@@ -24,8 +24,8 @@ public enum SystemVerilogTokenType implements TokenType {
     GENERATE_FOR("GEN_FOR"),
     GENERATE_IF("GEN_IF"),
     GENERATE_CASE("GEN_CASE"),
-    MODULE_INSTANTIATION("INST"),
-    PORT_CONNECTION("PORT_CONN"),
+    MODULE_INSTANTIATION_BEGIN("INST{"),
+    MODULE_INSTANTIATION_END("}INST"),
     GATE_INSTANTIATION("GATE_INST"),
 
     // Concurrent processes and timing sensitivity
@@ -58,15 +58,26 @@ public enum SystemVerilogTokenType implements TokenType {
     BREAK("BREAK"),
     CONTINUE("CONTINUE"),
 
-    // Assignments and combinational dataflow
-    CONTINUOUS_ASSIGN("CONT_ASSIGN"),
+    // Assignments and high-entropy combinational dataflow operators
+    CONTINUOUS_ASSIGN_BEGIN("ASSIGN{"),
+    CONTINUOUS_ASSIGN_END("}ASSIGN"),
     NET_ASSIGNMENT("NET_ASSIGN"),
     BLOCKING_ASSIGN("BLOCK_ASSIGN"),
     NONBLOCKING_ASSIGN("NONBLOCK_ASSIGN"),
     PROCEDURAL_CONT_ASSIGN("PROC_ASSIGN"),
     TERNARY_MUX("MUX?:"),
     CONCATENATION("CONCAT{}"),
+    ADD_OP("ADD"),
+    SUB_OP("SUB"),
+    MUL_DIV_MOD_OP("MUL_DIV"),
     SHIFT_OP("SHIFT"),
+    BITWISE_AND_OP("BIT_AND"),
+    BITWISE_OR_OP("BIT_OR"),
+    BITWISE_XOR_OP("BIT_XOR"),
+    UNARY_REDUCTION_OP("UNARY_RED"),
+    EQUALITY_OP("EQ_CMP"),
+    RELATIONAL_OP("REL_CMP"),
+    LOGICAL_OP("LOGIC_OP"),
 
     // Verification, OOP, and rich types
     CLASS_BEGIN("CLASS{"),

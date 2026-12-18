@@ -1,8 +1,6 @@
 package de.jplag.systemverilog;
 
-import java.io.BufferedReader;
 import java.io.File;
-import java.io.IOException;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -10,8 +8,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-
-import de.jplag.util.FileUtils;
 
 /**
  * Lightweight, line-preserving preprocessor for single-line {@code `define} object macros within a submission. Expands
@@ -33,18 +29,21 @@ public final class SystemVerilogPreprocessor {
     }
 
     /**
-     * Scans all files of a submission in deterministic order (.vh/.svh headers first) to collect single-line object-like
-     * {@code `define} macros.
-     * @param files the files belonging to the current submission.
+     * Scans pre-loaded file contents of a submission in deterministic order ({@code .vh}/{@code .svh} headers first) to
+     * collect single-line object-like {@code `define} macros without re-reading files from disk.
+     * @param fileContents map of submission files to their decoded text contents.
      * @return map of macro identifier to single-line replacement text.
      */
-    public static Map<String, String> collectMacros(Set<File> files) {
+    public static Map<String, String> collectMacrosFromContents(Map<File, String> fileContents) {
         Map<String, String> macros = new LinkedHashMap<>();
-        List<File> sortedFiles = files.stream().sorted(Comparator.comparing((File file) -> !isHeaderFile(file)).thenComparing(File::getName))
-                .toList();
+        List<File> sortedFiles = fileContents.keySet().stream()
+                .sorted(Comparator.comparing((File file) -> !isHeaderFile(file)).thenComparing(File::getName)).toList();
 
         for (File file : sortedFiles) {
-            collectFromFile(file, macros);
+            String content = fileContents.get(file);
+            if (content != null && content.contains("`define")) {
+                collectFromContent(content, macros);
+            }
         }
         return macros;
     }
@@ -85,39 +84,46 @@ public final class SystemVerilogPreprocessor {
         return result.toString();
     }
 
-    private static void collectFromFile(File file, Map<String, String> macros) {
-        try (BufferedReader reader = new BufferedReader(FileUtils.openFileReader(file, true))) {
-            String line;
-            while ((line = reader.readLine()) != null) {
-                String stripped = stripLineComment(line).trim();
-                if (stripped.endsWith("\\")) {
-                    continue;
-                }
-                Matcher matcher = DEFINE_PATTERN.matcher(stripped);
-                if (!matcher.matches()) {
-                    continue;
-                }
-                String name = matcher.group(1);
-                String rawBody = matcher.group(2);
-                if (RESERVED_DIRECTIVES.contains(name) || rawBody == null) {
-                    continue;
-                }
-                // Skip function-like macros where '(' immediately follows the macro name in the original line.
-                int nameEnd = stripped.indexOf(name) + name.length();
-                if (nameEnd < stripped.length() && stripped.charAt(nameEnd) == '(') {
-                    continue;
-                }
-                String cleanBody = rawBody.trim();
-                if (!cleanBody.isEmpty() && !cleanBody.contains("\n") && !cleanBody.contains("\r")) {
-                    macros.put(name, cleanBody);
-                }
+    private static void collectFromContent(String content, Map<String, String> macros) {
+        int lineStart = 0;
+        int length = content.length();
+        while (lineStart < length) {
+            int nl = content.indexOf('\n', lineStart);
+            int lineEnd = nl < 0 ? length : (nl > lineStart && content.charAt(nl - 1) == '\r' ? nl - 1 : nl);
+            String line = content.substring(lineStart, lineEnd);
+            lineStart = nl < 0 ? length : nl + 1;
+
+            if (line.indexOf('`') < 0) {
+                continue;
             }
-        } catch (IOException ignored) {
-            // File reading errors are reported later by the main parser pipeline.
+            String stripped = stripInlineComments(line).trim();
+            if (stripped.endsWith("\\")) {
+                continue;
+            }
+            Matcher matcher = DEFINE_PATTERN.matcher(stripped);
+            if (!matcher.matches()) {
+                continue;
+            }
+            String name = matcher.group(1);
+            String rawBody = matcher.group(2);
+            if (RESERVED_DIRECTIVES.contains(name) || rawBody == null) {
+                continue;
+            }
+            int nameEnd = stripped.indexOf(name) + name.length();
+            if (nameEnd < stripped.length() && stripped.charAt(nameEnd) == '(') {
+                continue;
+            }
+            String cleanBody = rawBody.trim();
+            if (!cleanBody.isEmpty() && !cleanBody.contains("\n") && !cleanBody.contains("\r")) {
+                macros.put(name, cleanBody);
+            }
         }
     }
 
     private static LineState processLine(String line, Map<String, String> macros, boolean startInBlockComment) {
+        if (!startInBlockComment && line.indexOf('`') < 0 && line.indexOf('/') < 0) {
+            return new LineState(line, false);
+        }
         if (!startInBlockComment && DIRECTIVE_GUARD_PATTERN.matcher(line).find()) {
             return new LineState(line, updateBlockCommentState(line, false));
         }
@@ -209,23 +215,43 @@ public final class SystemVerilogPreprocessor {
         return current;
     }
 
-    private static String stripLineComment(String line) {
+    private static String stripInlineComments(String line) {
+        StringBuilder out = new StringBuilder(line.length());
         boolean inString = false;
-        for (int i = 0; i < line.length(); i++) {
+        int i = 0;
+        while (i < line.length()) {
             char c = line.charAt(i);
+            char next = (i + 1 < line.length()) ? line.charAt(i + 1) : '\0';
             if (inString) {
-                if (c == '\\') {
+                out.append(c);
+                if (c == '\\' && i + 1 < line.length()) {
+                    out.append(next);
+                    i += 2;
+                } else {
+                    if (c == '"') {
+                        inString = false;
+                    }
                     i++;
-                } else if (c == '"') {
-                    inString = false;
                 }
             } else if (c == '"') {
                 inString = true;
-            } else if (c == '/' && i + 1 < line.length() && line.charAt(i + 1) == '/') {
-                return line.substring(0, i);
+                out.append(c);
+                i++;
+            } else if (c == '/' && next == '/') {
+                break;
+            } else if (c == '/' && next == '*') {
+                int close = line.indexOf("*/", i + 2);
+                if (close < 0) {
+                    break;
+                }
+                out.append(' ');
+                i = close + 2;
+            } else {
+                out.append(c);
+                i++;
             }
         }
-        return line;
+        return out.toString();
     }
 
     private static boolean updateBlockCommentState(String line, boolean initial) {

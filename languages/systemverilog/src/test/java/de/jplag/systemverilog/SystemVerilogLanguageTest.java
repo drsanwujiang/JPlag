@@ -1,13 +1,19 @@
 package de.jplag.systemverilog;
 
+import static de.jplag.systemverilog.SystemVerilogTokenType.ADD_OP;
 import static de.jplag.systemverilog.SystemVerilogTokenType.ALWAYS_SEQ_BEGIN;
 import static de.jplag.systemverilog.SystemVerilogTokenType.ALWAYS_SEQ_END;
+import static de.jplag.systemverilog.SystemVerilogTokenType.BITWISE_AND_OP;
 import static de.jplag.systemverilog.SystemVerilogTokenType.CONCATENATION;
-import static de.jplag.systemverilog.SystemVerilogTokenType.CONTINUOUS_ASSIGN;
+import static de.jplag.systemverilog.SystemVerilogTokenType.CONTINUOUS_ASSIGN_BEGIN;
+import static de.jplag.systemverilog.SystemVerilogTokenType.CONTINUOUS_ASSIGN_END;
 import static de.jplag.systemverilog.SystemVerilogTokenType.ELSE_STATEMENT;
 import static de.jplag.systemverilog.SystemVerilogTokenType.IF_STATEMENT;
+import static de.jplag.systemverilog.SystemVerilogTokenType.LOGICAL_OP;
 import static de.jplag.systemverilog.SystemVerilogTokenType.MODULE_BEGIN;
 import static de.jplag.systemverilog.SystemVerilogTokenType.MODULE_END;
+import static de.jplag.systemverilog.SystemVerilogTokenType.MODULE_INSTANTIATION_BEGIN;
+import static de.jplag.systemverilog.SystemVerilogTokenType.MODULE_INSTANTIATION_END;
 import static de.jplag.systemverilog.SystemVerilogTokenType.NEGEDGE;
 import static de.jplag.systemverilog.SystemVerilogTokenType.NET_ASSIGNMENT;
 import static de.jplag.systemverilog.SystemVerilogTokenType.NONBLOCKING_ASSIGN;
@@ -22,7 +28,11 @@ import static de.jplag.systemverilog.SystemVerilogTokenType.TERNARY_MUX;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.PrintStream;
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -40,7 +50,8 @@ import de.jplag.testutils.datacollector.TestDataCollector;
 import de.jplag.testutils.datacollector.TestSourceIgnoredLinesCollector;
 
 /**
- * Unit and HDL anti-obfuscation tests for {@link SystemVerilogLanguage} and {@link VerilogLanguage}.
+ * Unit, Unicode compatibility, and HDL anti-obfuscation tests for {@link SystemVerilogLanguage} and
+ * {@link VerilogLanguage}.
  */
 class SystemVerilogLanguageTest extends LanguageModuleTest {
     private static final String COMPLETE_TEST_FILE = "Complete.sv";
@@ -57,9 +68,9 @@ class SystemVerilogLanguageTest extends LanguageModuleTest {
     protected void collectTestData(TestDataCollector collector) {
         collector.testFile(COMPLETE_TEST_FILE).testTokenCoverage();
         collector.testFile(COUNTER_TEST_FILE).testSourceCoverage().testTokenSequence(MODULE_BEGIN, PARAMETER_DECLARATION, PORT_LIST_BEGIN,
-                PORT_LIST_END, CONTINUOUS_ASSIGN, NET_ASSIGNMENT, TERNARY_MUX, SHIFT_OP, CONCATENATION, ALWAYS_SEQ_BEGIN, POSEDGE, NEGEDGE,
-                SEQ_BLOCK_BEGIN, IF_STATEMENT, SEQ_BLOCK_BEGIN, NONBLOCKING_ASSIGN, SEQ_BLOCK_END, ELSE_STATEMENT, SEQ_BLOCK_BEGIN,
-                NONBLOCKING_ASSIGN, SEQ_BLOCK_END, SEQ_BLOCK_END, ALWAYS_SEQ_END, MODULE_END);
+                PORT_LIST_END, CONTINUOUS_ASSIGN_BEGIN, NET_ASSIGNMENT, TERNARY_MUX, SHIFT_OP, CONCATENATION, CONTINUOUS_ASSIGN_END, ALWAYS_SEQ_BEGIN,
+                POSEDGE, NEGEDGE, SEQ_BLOCK_BEGIN, IF_STATEMENT, LOGICAL_OP, SEQ_BLOCK_BEGIN, NONBLOCKING_ASSIGN, SEQ_BLOCK_END, ELSE_STATEMENT,
+                SEQ_BLOCK_BEGIN, NONBLOCKING_ASSIGN, ADD_OP, SEQ_BLOCK_END, SEQ_BLOCK_END, ALWAYS_SEQ_END, MODULE_END);
     }
 
     @Override
@@ -78,27 +89,33 @@ class SystemVerilogLanguageTest extends LanguageModuleTest {
     void testPortAndSignalDeclarationFloodSuppression(@TempDir Path tempDir) throws IOException, ParsingException {
         Path busShell = tempDir.resolve("bus_shell.sv");
         Files.writeString(busShell, """
-                module bus_shell (
-                    input  logic        aclk,
-                    input  logic        aresetn,
-                    input  logic [31:0] awaddr,
-                    input  logic        awvalid,
-                    output logic        awready,
-                    input  logic [31:0] wdata,
-                    input  logic [3:0]  wstrb,
-                    input  logic        wvalid,
-                    output logic        wready
+                module bus_shell #(
+                    parameter int ADDR_W = 32,
+                    parameter int DATA_W = 32
+                ) (
+                    input  logic                aclk,
+                    input  logic                aresetn,
+                    input  logic [ADDR_W-1:0]   awaddr,
+                    input  logic                awvalid,
+                    output logic                awready,
+                    input  logic [DATA_W-1:0]   wdata,
+                    input  logic [3:0]          wstrb,
+                    input  logic                wvalid,
+                    output logic                wready
                 );
-                    logic [31:0] internal_a;
-                    logic [31:0] internal_b;
-                    wire         handshake_ok;
+                    logic [DATA_W-1:0] internal_a;
+                    logic [DATA_W-1:0] internal_b;
+                    wire               handshake_ok;
                     assign handshake_ok = awvalid & wvalid;
                 endmodule
                 """);
 
         List<TokenType> extracted = new SystemVerilogLanguage().parse(Set.of(busShell.toFile()), false).stream().map(Token::getType).toList();
-        assertEquals(List.of(MODULE_BEGIN, PORT_LIST_BEGIN, PORT_LIST_END, CONTINUOUS_ASSIGN, NET_ASSIGNMENT, MODULE_END, SharedTokenType.FILE_END),
-                extracted, "Verbose port and internal signal declarations must collapse cleanly without token flooding.");
+        assertEquals(
+                List.of(MODULE_BEGIN, PARAMETER_DECLARATION, PORT_LIST_BEGIN, PORT_LIST_END, CONTINUOUS_ASSIGN_BEGIN, NET_ASSIGNMENT, BITWISE_AND_OP,
+                        CONTINUOUS_ASSIGN_END, MODULE_END, SharedTokenType.FILE_END),
+                extracted,
+                "Verbose port, parameter, and [WIDTH-1:0] signal declarations must collapse cleanly without operator or declaration flooding.");
     }
 
     @Test
@@ -154,14 +171,14 @@ class SystemVerilogLanguageTest extends LanguageModuleTest {
     void testLinePreservingMacroExpansion(@TempDir Path tempDir) throws IOException, ParsingException {
         Path header = tempDir.resolve("defs.svh");
         Files.writeString(header, """
-                `define MUX_EXPR (sel ? (a << 2) : {b, c})
+                `define MUX_EXPR (sel ? (a << 2) : {b, c}) /* 宏内中文注释 */
                 """);
 
         Path rtl = tempDir.resolve("datapath.sv");
         Files.writeString(rtl, """
                 `include "defs.svh"
                 module datapath(input logic sel, input logic [7:0] a, b, c, output logic [7:0] y);
-                    // comment before macro
+                    // 宏展开前的中文注释
                     assign y = `MUX_EXPR;
                 endmodule
                 """);
@@ -205,5 +222,82 @@ class SystemVerilogLanguageTest extends LanguageModuleTest {
         List<TokenType> normReordered = language.parse(Set.of(reordered.toFile()), true).stream().map(Token::getType).toList();
 
         assertEquals(normOrig, normReordered, "Normalized token stream must be invariant to concurrent assign/always reordering.");
+    }
+
+    @Test
+    void testChineseCommentsAndStringsInUtf8AndGbk(@TempDir Path tempDir) throws IOException, ParsingException {
+        Path cleanEn = tempDir.resolve("clean_en.sv");
+        Files.writeString(cleanEn, """
+                module counter_cn(input logic clk, input logic rst_n, output logic [7:0] cnt);
+                    always_ff @(posedge clk or negedge rst_n) begin
+                        if (!rst_n) cnt <= 8'd0;
+                        else cnt <= cnt + 8'd1;
+                    end
+                endmodule
+                """, StandardCharsets.UTF_8);
+
+        String chineseCode = """
+                \uFEFF/* =========================================================
+                 * 模块名称：8位同步计数器（测试中文块注释与关键字干扰 if (rst_n == 0) case）
+                 * 设计作者：学生甲　（含全角空格与中文标点）
+                 * ========================================================= */
+                module counter_cn(input logic clk, input logic rst_n, output logic [7:0] cnt);
+                    // 单行中文注释：当 if (!rst_n) 触发异步复位时清零，else 每个时钟加一
+                    always_ff @(posedge clk or negedge rst_n) begin
+                        $display("【中文仿真日志】当前计数值=%0d", cnt);
+                        if (!rst_n) cnt <= 8'd0; // 复位分支
+                        else cnt <= cnt + 8'd1;  /* 累加分支 */
+                    end
+                endmodule
+                """;
+        Path utf8Cn = tempDir.resolve("utf8_cn.sv");
+        Files.writeString(utf8Cn, chineseCode, StandardCharsets.UTF_8);
+
+        Path gbkCn = tempDir.resolve("gbk_cn.v");
+        Files.write(gbkCn, chineseCode.replace("\uFEFF", "").getBytes(Charset.forName("GB18030")));
+
+        PrintStream originalErr = System.err;
+        ByteArrayOutputStream capturedErr = new ByteArrayOutputStream();
+        SystemVerilogLanguage language = new SystemVerilogLanguage();
+        List<TokenType> cleanTokens;
+        List<TokenType> utf8Tokens;
+        List<TokenType> gbkTokens;
+        try {
+            System.setErr(new PrintStream(capturedErr, true, StandardCharsets.UTF_8));
+            cleanTokens = language.parse(Set.of(cleanEn.toFile()), false).stream().map(Token::getType).toList();
+            utf8Tokens = language.parse(Set.of(utf8Cn.toFile()), false).stream().map(Token::getType).toList();
+            gbkTokens = language.parse(Set.of(gbkCn.toFile()), false).stream().map(Token::getType).toList();
+        } finally {
+            System.setErr(originalErr);
+        }
+
+        assertEquals("", capturedErr.toString(StandardCharsets.UTF_8), "Chinese comments must not emit any lexer errors to stderr.");
+        assertEquals(cleanTokens, utf8Tokens, "UTF-8 Chinese comments and BOM must yield identical tokens to comment-free code.");
+        assertEquals(cleanTokens, gbkTokens, "GBK/GB18030 Chinese comments must yield identical tokens to comment-free code.");
+    }
+
+    @Test
+    void testConditionalGuardsAndHomogeneousSuppression(@TempDir Path tempDir) throws IOException, ParsingException {
+        Path guardedRom = tempDir.resolve("guarded_rom.sv");
+        StringBuilder sb = new StringBuilder();
+        sb.append("`ifndef GUARDED_ROM_SV\n`define GUARDED_ROM_SV\n");
+        sb.append("module guarded_rom(input logic [`EXT_ADDR_W-1:0] addr, output logic [31:0] dout);\n");
+        for (int i = 0; i < 12; i++) {
+            sb.append("    localparam int C").append(i).append(" = ").append(i).append(";\n");
+        }
+        sb.append("    sub_core u_core(.p0(addr), .p1(addr), .p2(addr), .p3(addr), .p4(dout));\n");
+        sb.append("    always_comb begin\n        case (addr)\n");
+        for (int r = 0; r < 32; r++) {
+            sb.append("            8'd").append(r).append(": dout = 32'h").append(Integer.toHexString(r * 11)).append(";\n");
+        }
+        sb.append("            default: dout = `EXT_DEFAULT_WORD;\n        endcase\n    end\nendmodule\n`endif\n");
+        Files.writeString(guardedRom, sb.toString());
+
+        List<TokenType> tokens = new SystemVerilogLanguage().parse(Set.of(guardedRom.toFile()), false).stream().map(Token::getType).toList();
+        assertTrue(tokens.contains(MODULE_BEGIN) && tokens.contains(MODULE_END), "Code inside `ifndef...`endif must not be swallowed.");
+        assertEquals(1, tokens.stream().filter(t -> t == PARAMETER_DECLARATION).count(), "Consecutive localparams must coalesce into one token.");
+        assertEquals(1, tokens.stream().filter(t -> t == MODULE_INSTANTIATION_BEGIN).count());
+        assertEquals(1, tokens.stream().filter(t -> t == MODULE_INSTANTIATION_END).count());
+        assertTrue(tokens.size() == 20, "32-entry literal ROM case table and 5-pin instantiation must stay compact (got " + tokens.size() + ").");
     }
 }

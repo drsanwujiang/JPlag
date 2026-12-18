@@ -1,5 +1,8 @@
 `timescale 1ns / 1ps
+`ifndef COMPLETE_SV_GUARD
+`define COMPLETE_SV_GUARD
 
+// 顶层测试包：包含枚举、结构体与参数定义
 package alu_pkg;
     parameter int WIDTH = 8;
     localparam int HALF = 4;
@@ -16,6 +19,7 @@ package alu_pkg;
     } operand_pair_t;
 endpackage
 
+/* 总线接口与 Modport 方向约束 */
 interface bus_if(input logic clk);
     logic valid;
     logic [7:0] payload;
@@ -36,7 +40,7 @@ class tx_item;
     endfunction
 
     function automatic bit [7:0] calc(input bit [7:0] x);
-        return (x << 1);
+        return (x << 1) * 8'd3;
     endfunction
 
     task automatic run_steps(input int limit);
@@ -100,10 +104,11 @@ module complete_top #(
     endgenerate
 
     always_comb begin
-        $display("debug ignore %d", sel);
+        $display("调试信息忽略: sel=%d", sel);
         do_helper(in_a);
         case (sel)
-            2'b00: comb_res = in_a + in_b;
+            2'b00: comb_res = (in_a + in_b) - (in_a & in_b);
+            2'b01: comb_res = (in_a | in_b) ^ {7'b0, &in_a};
             default: comb_res = shifted_wire;
         endcase
     end
@@ -132,7 +137,7 @@ module complete_top #(
     end
 
     function automatic void do_helper(input logic [7:0] val);
-        if (val == 8'h00) begin
+        if (val == 8'h00 && |val == 1'b0) begin
             return;
         end
     endfunction
@@ -146,3 +151,5 @@ module sub_leaf (
 );
     assign d_out = d_in;
 endmodule
+
+`endif
